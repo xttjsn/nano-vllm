@@ -60,18 +60,23 @@ class BlockTable:
 class KVCache:
     """Paged KV cache with block-based memory management"""
     
-    def __init__(self, num_blocks: int, num_heads: int, head_dim: int, num_layers: int, dtype=torch.float16):
+    def __init__(self, num_blocks: int, num_heads: int, head_dim: int, num_layers: int, dtype=torch.float16, device=None):
         self.num_blocks = num_blocks
         self.num_heads = num_heads  
         self.head_dim = head_dim
         self.num_layers = num_layers
         self.block_size = BLOCK_SIZE
         
+        # Auto-detect device if not specified
+        if device is None:
+            device = 'cuda' if torch.cuda.is_available() else 'cpu'
+        self.device = device
+        
         # Physical blocks: [num_layers, 2, num_blocks, num_heads, block_size, head_dim]
         # 2 for key and value
         self.blocks = torch.zeros(
             num_layers, 2, num_blocks, num_heads, self.block_size, head_dim,
-            dtype=dtype, device='cuda'
+            dtype=dtype, device=device
         )
         
         # Track free blocks
@@ -298,13 +303,23 @@ class NanoVLLM:
         self.model_name = model_name
         logger.info(f"Loading model: {model_name}")
         
+        # Determine device
+        self.device = 'cuda' if torch.cuda.is_available() else 'cpu'
+        logger.info(f"Using device: {self.device}")
+        
         # Load model and tokenizer
         self.tokenizer = AutoTokenizer.from_pretrained(model_name)
-        self.model = AutoModelForCausalLM.from_pretrained(
-            model_name, 
-            torch_dtype=torch.float16,
-            device_map="auto"
-        )
+        if self.device == 'cuda':
+            self.model = AutoModelForCausalLM.from_pretrained(
+                model_name, 
+                torch_dtype=torch.float16,
+                device_map="auto"
+            )
+        else:
+            self.model = AutoModelForCausalLM.from_pretrained(
+                model_name, 
+                torch_dtype=torch.float32  # Use float32 for CPU
+            )
         self.model.eval()
         
         # Get model config
@@ -313,9 +328,9 @@ class NanoVLLM:
         self.num_heads = config.num_attention_heads
         self.head_dim = config.hidden_size // config.num_attention_heads
         
-        # Initialize KV cache (adjust size based on GPU memory)
-        max_blocks = 1000  # Adjust based on available GPU memory
-        self.kv_cache = KVCache(max_blocks, self.num_heads, self.head_dim, self.num_layers)
+        # Initialize KV cache (adjust size based on available memory)
+        max_blocks = 1000  # Adjust based on available memory
+        self.kv_cache = KVCache(max_blocks, self.num_heads, self.head_dim, self.num_layers, device=self.device)
         
         # Initialize scheduler
         self.scheduler = BatchScheduler(self.kv_cache)
@@ -376,7 +391,7 @@ class NanoVLLM:
             position_ids.append([seq_len - 1])
         
         # Convert to tensors
-        input_ids = torch.tensor(input_ids, device='cuda')
+        input_ids = torch.tensor(input_ids, device=self.device)
         max_len = max(len(mask) for mask in attention_mask)
         
         # Pad attention masks
@@ -385,8 +400,8 @@ class NanoVLLM:
             padded = mask + [0] * (max_len - len(mask))
             padded_masks.append(padded)
         
-        attention_mask = torch.tensor(padded_masks, device='cuda')
-        position_ids = torch.tensor(position_ids, device='cuda')
+        attention_mask = torch.tensor(padded_masks, device=self.device)
+        position_ids = torch.tensor(position_ids, device=self.device)
         
         # Forward pass with custom attention
         with torch.no_grad():
