@@ -191,11 +191,11 @@ class PagedAttention:
         scale = 1.0 / math.sqrt(head_dim)
         scores = torch.matmul(query.unsqueeze(2), keys.transpose(-2, -1)) * scale
         
-        # Apply causal mask
-        mask = torch.triu(torch.ones(max_context_len, max_context_len, device=query.device), diagonal=1)
-        scores = scores.masked_fill(mask.bool(), float('-inf'))
+        # For generation, query is always the last token, so we only need to mask future positions
+        # scores shape: [batch_size, num_heads, 1, max_context_len]
+        # We don't need a causal mask since we're only looking at the last position
         
-        # Apply context length mask
+        # Apply context length mask - mask out positions beyond the actual sequence length
         for batch_idx, context_len in enumerate(context_lens):
             if context_len < max_context_len:
                 scores[batch_idx, :, :, context_len:] = float('-inf')

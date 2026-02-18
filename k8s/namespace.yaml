@@ -4,4 +4,4 @@ metadata:
   name: nano-vllm
   labels:
     name: nano-vllm
-    description: "Nano vLLM inference engine namespace"
+    description: "nano-vllm-inference-engine"
