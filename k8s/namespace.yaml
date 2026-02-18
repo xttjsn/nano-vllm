@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nano-vllm
+  labels:
+    name: nano-vllm
+    description: "Nano vLLM inference engine namespace"

@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nano-vllm-cpu
+  namespace: default
+  labels:
+    app: nano-vllm-cpu
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nano-vllm-cpu
+  template:
+    metadata:
+      labels:
+        app: nano-vllm-cpu
+    spec:
+      containers:
+      - name: nano-vllm
+        image: nano-vllm:cpu
+        imagePullPolicy: Never  # Use local image
+        ports:
+        - containerPort: 8000
+          name: http
+        resources:
+          requests:
+            cpu: "1"
+            memory: "2Gi"
+          limits:
+            cpu: "2"
+            memory: "4Gi"
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        # Health probes
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 8000
+          initialDelaySeconds: 60
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        startupProbe:
+          httpGet:
+            path: /
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 20  # Allow up to 3+ minutes for startup
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nano-vllm-cpu-service
+  namespace: default
+  labels:
+    app: nano-vllm-cpu
+spec:
+  type: NodePort
+  ports:
+  - port: 8000
+    targetPort: 8000
+    nodePort: 30081  # Different port from GPU version
+    name: http
+  selector:
+    app: nano-vllm-cpu

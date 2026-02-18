@@ -1,0 +1,101 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nano-vllm
+  namespace: default
+  labels:
+    app: nano-vllm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nano-vllm
+  template:
+    metadata:
+      labels:
+        app: nano-vllm
+    spec:
+      # Use nvidia runtime for GPU access
+      runtimeClassName: nvidia
+      containers:
+      - name: nano-vllm
+        image: nano-vllm:latest
+        imagePullPolicy: Never  # Use local image
+        ports:
+        - containerPort: 8000
+          name: http
+        resources:
+          requests:
+            cpu: "1"
+            memory: "4Gi"
+            nvidia.com/gpu: "1"
+          limits:
+            cpu: "4"
+            memory: "8Gi"
+            nvidia.com/gpu: "1"
+        env:
+        - name: CUDA_VISIBLE_DEVICES
+          value: "0"
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        # Health probes
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 8000
+          initialDelaySeconds: 60
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        startupProbe:
+          httpGet:
+            path: /
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 12  # Allow up to 2 minutes for startup
+        # Mount for HuggingFace cache (optional)
+        volumeMounts:
+        - name: hf-cache
+          mountPath: /root/.cache/huggingface
+      volumes:
+      - name: hf-cache
+        emptyDir:
+          sizeLimit: 10Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nano-vllm-service
+  namespace: default
+  labels:
+    app: nano-vllm
+spec:
+  type: NodePort
+  ports:
+  - port: 8000
+    targetPort: 8000
+    nodePort: 30080  # Accessible on <node-ip>:30080
+    name: http
+  selector:
+    app: nano-vllm
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nano-vllm-config
+  namespace: default
+data:
+  model_name: "Qwen/Qwen2.5-0.5B"
+  max_tokens: "100"
+  temperature: "0.8"
+  # Add other configuration as needed
